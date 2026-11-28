@@ -3,759 +3,977 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>몽글몽글 별빛 대작전</title>
+<title>Monggle Star Squad</title>
+
+<!-- 숫자용 우주 느낌 글꼴 (인터넷이 없으면 기본 글꼴로 보여요) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+
+<!-- 리액트(React) 불러오기: 설치 없이 인터넷에서 바로 가져와요 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<!-- Babel: 리액트 문법(JSX)을 브라우저가 이해하도록 바꿔 주는 번역기예요 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+
 <style>
-  /* ===== 화면 전체 모양 ===== */
+  /* =========================================================
+     색 템플릿 (선생님이 주신 4가지 색이에요)
+     여기 색만 바꾸면 화면 글자·버튼 색이 한꺼번에 바뀌어요
+     ========================================================= */
+  :root {
+    --c-light: #BEE3F8;   /* 1. 아주 연한 하늘색 */
+    --c-mid:   #3A86BE;   /* 2. 선명한 파랑 */
+    --c-deep:  #0F4C75;   /* 3. 깊은 바다색 */
+    --c-dark:  #1B262C;   /* 4. 거의 검정에 가까운 남색 */
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     height: 100%;
-    background: #1b1838;            /* 바깥 배경색 (진한 남보라) */
+    background: var(--c-dark);
+    color: var(--c-light);
     font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
-    color: #fff;
     overflow: hidden;
-    touch-action: manipulation;     /* 두 번 탭해서 확대되는 것을 막아요 */
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
   }
-  #wrap {
+  #root { height: 100%; }
+  .app {
     height: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 10px;
     padding: 8px;
+    background: radial-gradient(ellipse at top, #16384f 0%, var(--c-dark) 70%);
   }
-  /* 게임 그림이 그려지는 캔버스 */
-  #game {
-    display: block;
-    background: #241f4a;
-    border-radius: 16px;
-    box-shadow: 0 0 24px rgba(200, 170, 255, 0.35);
+  /* 게임 화면 틀 (가로:세로 = 3:4) */
+  .screen {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid rgba(190, 227, 248, 0.25);
+    box-shadow: 0 0 0 4px rgba(15, 76, 117, 0.5), 0 20px 60px rgba(0, 0, 0, 0.6);
   }
-  /* 소리 켜기/끄기 버튼 */
-  #soundBtn {
-    position: fixed;
-    top: 12px;
-    right: 12px;
-    padding: 6px 12px;
-    border: none;
-    border-radius: 20px;
-    background: #ffd6e8;
-    color: #5a3d6e;
-    font-size: 15px;
-    font-weight: bold;
+  .screen canvas { display: block; width: 100%; height: 100%; }
+  .num { font-family: "Orbitron", "Malgun Gothic", sans-serif; letter-spacing: 1px; }
+
+  /* 위쪽 점수판 */
+  .hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 10px 12px;
+    background: linear-gradient(to bottom, rgba(27, 38, 44, 0.85), rgba(27, 38, 44, 0));
+    pointer-events: none;
+    font-size: 12px;
+  }
+  .hud .label { color: var(--c-mid); font-size: 10px; letter-spacing: 2px; }
+  .hud .value { color: var(--c-light); font-size: 17px; font-weight: 700; }
+  .hud .block { display: flex; flex-direction: column; gap: 1px; }
+  .hud .right { align-items: flex-end; }
+  .lives { display: flex; gap: 4px; margin-top: 4px; }
+
+  /* 소리 버튼 */
+  .sound-btn {
+    position: absolute; bottom: 10px; right: 10px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(190, 227, 248, 0.4);
+    background: rgba(27, 38, 44, 0.7);
+    color: var(--c-light);
+    font-size: 12px;
     cursor: pointer;
-    z-index: 10;
   }
-  /* 터치 버튼 줄 (스마트폰용) */
-  #touch {
-    display: flex;
-    gap: 12px;
-    width: 100%;
-    max-width: 480px;
-    justify-content: space-between;
+
+  /* 시작 화면 / 게임 오버 화면 (화면 위에 덮이는 판) */
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 10px;
+    background: radial-gradient(ellipse at center, rgba(15, 76, 117, 0.35), rgba(27, 38, 44, 0.85));
+    cursor: pointer;
   }
-  #touch button {
-    flex: 1;
-    height: 64px;
-    border: none;
-    border-radius: 18px;
-    font-size: 28px;
-    font-weight: bold;
-    color: #5a3d6e;
-    background: #c9f2e7;
-    box-shadow: 0 4px 0 #8fcfbf;
+  .title-en { font-family: "Orbitron", sans-serif; font-weight: 900; font-size: 34px; line-height: 1.05;
+              color: var(--c-light); text-shadow: 0 0 18px rgba(58, 134, 190, 0.9); letter-spacing: 3px; }
+  .title-ko { font-size: 17px; color: var(--c-mid); letter-spacing: 6px; font-weight: bold; }
+  .story { font-size: 13px; color: rgba(190, 227, 248, 0.8); line-height: 1.6; margin-top: 8px; }
+  .press { margin-top: 24px; font-size: 16px; font-weight: bold; color: var(--c-light);
+           padding: 10px 22px; border: 1px solid var(--c-mid); border-radius: 8px;
+           background: rgba(58, 134, 190, 0.18); animation: blink 1.2s infinite; }
+  .help { font-size: 12px; color: rgba(190, 227, 248, 0.6); line-height: 1.7; }
+  .big { font-family: "Orbitron", "Malgun Gothic", sans-serif; font-size: 38px; font-weight: 900; color: var(--c-light);
+         text-shadow: 0 0 16px rgba(58, 134, 190, 0.9); }
+  .result { font-size: 15px; color: var(--c-mid); }
+  .result b { font-size: 26px; color: var(--c-light); display: block; }
+  .new-record { color: var(--c-light); font-size: 13px; padding: 3px 10px; border-radius: 4px; background: var(--c-deep); }
+  @keyframes blink { 50% { opacity: 0.45; } }
+
+  /* 아래 터치 버튼 (스마트폰용) */
+  .touch { display: flex; gap: 10px; }
+  .touch button {
+    height: 60px; flex: 1;
+    border-radius: 12px;
+    border: 1px solid rgba(190, 227, 248, 0.3);
+    background: linear-gradient(to bottom, var(--c-deep), #0b3553);
+    color: var(--c-light);
+    font-size: 24px; font-weight: bold;
+    box-shadow: 0 4px 0 #08263b;
     touch-action: none;
   }
-  #touch button#fireBtn { background: #ffd6e8; box-shadow: 0 4px 0 #e9a3c4; flex: 1.4; font-size: 22px; }
-  #touch button.pressed { transform: translateY(3px); box-shadow: 0 1px 0 #8fcfbf; }
+  .touch button.fire { flex: 1.5; font-size: 17px; letter-spacing: 2px;
+                       background: linear-gradient(to bottom, var(--c-mid), var(--c-deep)); }
+  .touch button.on { transform: translateY(3px); box-shadow: 0 1px 0 #08263b; }
+
+  .loading { color: var(--c-light); padding: 40px; text-align: center; line-height: 1.8; }
 </style>
 </head>
 <body>
-<button id="soundBtn">🔊 소리 켜짐</button>
-<div id="wrap">
-  <canvas id="game" width="480" height="640"></canvas>
-  <div id="touch">
-    <button id="leftBtn">◀</button>
-    <button id="fireBtn">발사 ★</button>
-    <button id="rightBtn">▶</button>
-  </div>
+<div id="root">
+  <!-- 리액트가 불러와지기 전까지 보이는 글자예요 -->
+  <div class="loading">불러오는 중...<br><small>처음 실행할 때는 인터넷 연결이 필요해요.</small></div>
 </div>
 
-<script>
+<script type="text/babel">
 // =====================================================================
-//  몽글몽글 별빛 대작전
+//  Monggle Star Squad (몽글 별빛 대작전) - 리액트 버전
 //  ▼▼▼ 여기 숫자들을 바꿔서 게임을 내 마음대로 바꿔 볼 수 있어요 ▼▼▼
 // =====================================================================
-const START_LIVES      = 3;     // 처음 목숨 개수예요
-const PLAYER_SPEED     = 260;   // 내 우주선이 좌우로 움직이는 속도예요 (1초에 몇 칸)
-const BULLET_SPEED     = 520;   // 내 총알이 위로 날아가는 속도예요
-const FIRE_DELAY       = 0.28;  // 총알 사이 간격(초). 작을수록 연사가 빨라져요
-const MAX_MY_BULLETS   = 3;     // 화면에 동시에 있을 수 있는 내 총알 개수예요
-const ENEMY_ROWS       = 4;     // 적 대열의 줄 수예요
-const ENEMY_COLS       = 8;     // 적 대열의 한 줄당 마리 수예요
-const SWAY_SPEED       = 1.0;   // 대열이 좌우로 흔들리는 빠르기예요
-const DIVE_SPEED       = 150;   // 적이 아래로 돌진하는 기본 속도예요
-const DIVE_INTERVAL    = 2.2;   // 적이 돌진하러 나오는 간격(초). 작을수록 자주 나와요
-const ENEMY_BULLET_SPEED = 220; // 적 총알 속도예요
-const ENEMY_FIRE_CHANCE  = 0.9; // 돌진 중인 적이 1초에 총을 쏠 확률(0~1)이에요
-const STAGE_SPEED_UP   = 0.15;  // 스테이지가 오를 때마다 적이 빨라지는 비율 (0.15 = 15%)
-const SCORE_FORMATION  = 100;   // 대열에 있는 적을 맞혔을 때 점수예요
-const SCORE_DIVING     = 200;   // 돌진 중인 적을 맞혔을 때 점수예요 (더 어려우니까 더 많이!)
-const INVINCIBLE_TIME  = 2.0;   // 맞은 뒤 잠깐 무적인 시간(초)이에요
+const START_LIVES        = 3;     // 처음 목숨 개수예요
+const PLAYER_SPEED       = 270;   // 내 전투기가 좌우로 움직이는 속도예요
+const BULLET_SPEED       = 620;   // 내 레이저가 위로 날아가는 속도예요
+const FIRE_DELAY         = 0.26;  // 레이저 사이 간격(초). 작을수록 연사가 빨라져요
+const MAX_MY_BULLETS     = 3;     // 화면에 동시에 있을 수 있는 내 레이저 개수예요
+const ENEMY_ROWS         = 4;     // 적 대열의 줄 수예요
+const ENEMY_COLS         = 8;     // 적 대열의 한 줄당 대수예요
+const SWAY_SPEED         = 0.9;   // 대열이 좌우로 흔들리는 빠르기예요
+const SWAY_WIDTH         = 38;    // 대열이 좌우로 흔들리는 폭이에요
+const DIVE_SPEED         = 155;   // 적이 아래로 돌진하는 기본 속도예요
+const DIVE_INTERVAL      = 2.2;   // 적이 돌진하러 나오는 간격(초). 작을수록 자주 나와요
+const ENEMY_BULLET_SPEED = 230;   // 적 총알 속도예요
+const ENEMY_FIRE_CHANCE  = 0.9;   // 돌진 중인 적이 1초에 총을 쏠 확률(0~1)이에요
+const STAGE_SPEED_UP     = 0.15;  // 스테이지가 오를 때마다 적이 빨라지는 비율 (0.15 = 15%)
+const SCORE_FORMATION    = 100;   // 대열에 있는 적을 맞혔을 때 점수예요
+const SCORE_DIVING       = 200;   // 돌진 중인 적을 맞혔을 때 점수예요
+const INVINCIBLE_TIME    = 2.0;   // 맞은 뒤 잠깐 무적인 시간(초)이에요
 // =====================================================================
 
-// ----- 캔버스(그림판) 준비 -----
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-const W = canvas.width;   // 게임 화면 가로 크기 (480)
-const H = canvas.height;  // 게임 화면 세로 크기 (640)
-
-// 적 색깔 (줄마다 다른 파스텔 색이에요)
-const JELLY_COLORS = ['#ffb3c7', '#c7b8ff', '#a8e6cf', '#ffe29a'];
-
-// ----- 화면 크기에 맞춰 캔버스를 늘리거나 줄여요 -----
-function resizeCanvas() {
-  const touchH = document.getElementById('touch').offsetHeight + 24;
-  const scale = Math.min((window.innerWidth - 16) / W, (window.innerHeight - touchH) / H);
-  canvas.style.width = (W * scale) + 'px';
-  canvas.style.height = (H * scale) + 'px';
-  document.getElementById('touch').style.maxWidth = Math.max(W * scale, 280) + 'px';
-}
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
-
-// =====================================================================
-//  효과음 (Web Audio API로 "뿅" 소리를 직접 만들어요)
-// =====================================================================
-let audioCtx = null;
-let soundOn = true;
-
-// 처음 키를 누르거나 터치할 때 소리 장치를 켜요 (브라우저 규칙 때문이에요)
-function initAudio() {
-  if (!audioCtx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (AC) audioCtx = new AC();
-  }
-  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-}
-
-// 소리 하나 내기: 시작 높이(fromHz) → 끝 높이(toHz)로 짧게 미끄러지는 소리
-function beep(fromHz, toHz, duration, type, volume) {
-  if (!soundOn || !audioCtx) return;
-  const t = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = type || 'sine';
-  osc.frequency.setValueAtTime(fromHz, t);
-  osc.frequency.exponentialRampToValueAtTime(toHz, t + duration);
-  gain.gain.setValueAtTime(volume || 0.15, t);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
-  osc.connect(gain);
-  gain.connect(audioCtx.destination);
-  osc.start(t);
-  osc.stop(t + duration);
-}
-const sound = {
-  shoot:   () => beep(880, 1400, 0.08, 'sine', 0.08),   // 내가 쏠 때 "뿅"
-  pop:     () => beep(600, 120, 0.18, 'triangle', 0.18), // 적을 맞혔을 때 "뽁"
-  hurt:    () => beep(300, 60, 0.45, 'sawtooth', 0.12),  // 내가 맞았을 때
-  stage:   () => { beep(523, 1046, 0.15, 'sine', 0.12); setTimeout(() => beep(659, 1318, 0.2, 'sine', 0.12), 150); },
+// 색 템플릿 (캔버스 그림에 쓰는 색이에요. 위 CSS의 색과 같아요)
+const COLOR = {
+  light: '#BEE3F8',
+  mid:   '#3A86BE',
+  deep:  '#0F4C75',
+  dark:  '#1B262C',
 };
 
-// 소리 켜기/끄기 버튼
-const soundBtn = document.getElementById('soundBtn');
-soundBtn.addEventListener('click', () => {
-  initAudio();
-  soundOn = !soundOn;
-  soundBtn.textContent = soundOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐';
-  soundBtn.blur(); // 스페이스바가 버튼을 다시 누르지 않게 해요
-});
+const W = 480;   // 게임 화면 가로 크기
+const H = 640;   // 게임 화면 세로 크기
+const HIGH_KEY = 'monggle_star_highscore';
 
 // =====================================================================
-//  최고 점수 저장 (localStorage = 브라우저 속 작은 저장소)
+//  효과음 (Web Audio API로 짧은 "뿅" 소리를 직접 만들어요)
 // =====================================================================
-const HIGH_KEY = 'monggle_star_highscore';
+const audio = {
+  ctx: null,
+  on: true,
+  init() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  // 시작 높이(from) → 끝 높이(to)로 미끄러지는 짧은 소리
+  beep(from, to, dur, type, vol) {
+    if (!this.on || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain); gain.connect(this.ctx.destination);
+    osc.start(t); osc.stop(t + dur);
+  },
+  shoot()  { this.beep(1200, 500, 0.09, 'square', 0.04); },     // 레이저 "뿅"
+  pop()    { this.beep(500, 80, 0.25, 'triangle', 0.2); },      // 적 폭발
+  hurt()   { this.beep(220, 40, 0.6, 'sawtooth', 0.12); },      // 내가 맞았을 때
+  stage()  { this.beep(440, 880, 0.18, 'sine', 0.12); setTimeout(() => this.beep(660, 1320, 0.22, 'sine', 0.12), 160); },
+};
+
 function loadHighScore() {
   try { return parseInt(localStorage.getItem(HIGH_KEY), 10) || 0; } catch (e) { return 0; }
 }
 function saveHighScore(v) {
-  try { localStorage.setItem(HIGH_KEY, String(v)); } catch (e) { /* 저장이 안 되는 환경이면 그냥 넘어가요 */ }
+  try { localStorage.setItem(HIGH_KEY, String(v)); } catch (e) { /* 저장이 안 되면 그냥 넘어가요 */ }
 }
 
 // =====================================================================
-//  게임 상태 변수들
+//  배경 만들기 (우주 성운은 한 번만 그려 두고 계속 재사용해요 → 빠름)
 // =====================================================================
-let state = 'title';      // 'title'(시작 화면), 'play'(게임 중), 'over'(게임 오버)
-let score = 0;
-let highScore = loadHighScore();
-let lives = START_LIVES;
-let stage = 1;
-let time = 0;             // 게임이 시작된 뒤 흐른 시간(초)
-let stageBanner = 0;      // "STAGE 1" 글자를 보여 줄 남은 시간
-
-const player = { x: W / 2, y: H - 70, r: 20, cooldown: 0, invincible: 0, alive: true, respawn: 0 };
-let myBullets = [];
-let enemyBullets = [];
-let enemies = [];
-let particles = [];
-let diveTimer = 0;
-
-// ----- 배경 별 만들기 -----
-const STAR_COLORS = ['#ffffff', '#ffd6e8', '#c9f2e7', '#e3d7ff', '#fff3b0'];
-const stars = [];
-for (let i = 0; i < 90; i++) {
-  stars.push({
-    x: Math.random() * W,
-    y: Math.random() * H,
-    size: Math.random() * 2 + 0.5,
-    speed: Math.random() * 30 + 10,        // 별이 흘러가는 속도예요
-    color: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
-    twinkle: Math.random() * Math.PI * 2,
-  });
-}
-
-// =====================================================================
-//  키보드 & 터치 입력
-// =====================================================================
-const keys = { left: false, right: false, fire: false };
-
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'ArrowLeft')  keys.left = true;
-  if (e.code === 'ArrowRight') keys.right = true;
-  if (e.code === 'Space') {
-    keys.fire = true;
-    if (!e.repeat) pressStart();
+function makeNebula() {
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H * 2;
+  const g = c.getContext('2d');
+  g.fillStyle = COLOR.dark;
+  g.fillRect(0, 0, c.width, c.height);
+  // 흐릿한 구름 덩어리를 여러 개 겹쳐서 성운처럼 보이게 해요
+  const blobs = [COLOR.deep, COLOR.mid, COLOR.deep, COLOR.light];
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * W;
+    // 위아래가 자연스럽게 이어지도록 위쪽 절반과 아래쪽 절반에 똑같이 그려요
+    const y = Math.random() * H;
+    const r = 60 + Math.random() * 160;
+    const color = blobs[i % blobs.length];
+    const alpha = color === COLOR.light ? 0.05 : 0.18;
+    for (const oy of [0, H]) {
+      const rg = g.createRadialGradient(x, y + oy, 0, x, y + oy, r);
+      rg.addColorStop(0, hexA(color, alpha));
+      rg.addColorStop(1, hexA(color, 0));
+      g.fillStyle = rg;
+      g.fillRect(x - r, y + oy - r, r * 2, r * 2);
+    }
   }
-  if (['ArrowLeft', 'ArrowRight', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
-  initAudio();
-});
-window.addEventListener('keyup', (e) => {
-  if (e.code === 'ArrowLeft')  keys.left = false;
-  if (e.code === 'ArrowRight') keys.right = false;
-  if (e.code === 'Space')      keys.fire = false;
-});
-
-// 터치 버튼: 누르고 있는 동안 true, 떼면 false
-function bindTouch(id, keyName) {
-  const btn = document.getElementById(id);
-  const down = (e) => {
-    e.preventDefault();
-    initAudio();
-    keys[keyName] = true;
-    btn.classList.add('pressed');
-    if (keyName === 'fire') pressStart();
-  };
-  const up = (e) => {
-    e.preventDefault();
-    keys[keyName] = false;
-    btn.classList.remove('pressed');
-  };
-  btn.addEventListener('pointerdown', down);
-  btn.addEventListener('pointerup', up);
-  btn.addEventListener('pointerleave', up);
-  btn.addEventListener('pointercancel', up);
-  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  return c;
 }
-bindTouch('leftBtn', 'left');
-bindTouch('rightBtn', 'right');
-bindTouch('fireBtn', 'fire');
 
-// 화면을 톡 눌러도 시작할 수 있어요
-canvas.addEventListener('pointerdown', () => { initAudio(); pressStart(); });
+// '#RRGGBB' 색에 투명도(a)를 붙여 주는 도우미
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
 
-// 시작 화면이나 게임 오버 화면에서 스페이스/발사를 누르면 게임 시작
-function pressStart() {
-  if (state === 'title' || state === 'over') {
-    startGame();
-    keys.fire = false;           // 시작하자마자 총알이 나가지 않게 해요
+// =====================================================================
+//  게임 엔진 (리액트와 따로, 캔버스에 1초에 약 60번 그림을 그려요)
+// =====================================================================
+function createGame(canvas, onHud, onGameOver) {
+  const ctx = canvas.getContext('2d');
+  // 고해상도 화면(레티나 등)에서도 선명하게 보이도록 해요
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+
+  const nebula = makeNebula();
+  const keys = { left: false, right: false, fire: false };
+
+  // 별 3겹: 멀리 있는 별은 느리게, 가까운 별은 빠르게 (입체감)
+  const stars = [];
+  for (let i = 0; i < 140; i++) {
+    const layer = i % 3;
+    stars.push({
+      x: Math.random() * W, y: Math.random() * H,
+      size: [0.6, 1.0, 1.6][layer],
+      speed: [12, 30, 70][layer],
+      tw: Math.random() * 6,
+    });
   }
-}
 
-// =====================================================================
-//  게임 시작 / 스테이지 만들기
-// =====================================================================
-function startGame() {
-  score = 0;
-  lives = START_LIVES;
-  stage = 1;
-  player.x = W / 2;
-  player.alive = true;
-  player.invincible = INVINCIBLE_TIME;
-  state = 'play';
-  makeStage();
-}
+  const g = {
+    mode: 'title',            // 'title' 시작 화면, 'play' 게임 중, 'over' 게임 오버
+    score: 0, high: loadHighScore(), lives: START_LIVES, stage: 1,
+    time: 0, banner: 0, shake: 0, nebulaY: 0,
+    player: { x: W / 2, y: H - 80, r: 18, cool: 0, inv: 0, alive: true, respawn: 0, tilt: 0 },
+    bullets: [], enemyBullets: [], enemies: [], sparks: [], rings: [],
+    diveTimer: 0,
+  };
 
-// 스테이지가 오를수록 적이 빨라지게 계산해요
-function speedRate() {
-  return 1 + (stage - 1) * STAGE_SPEED_UP;
-}
+  // 점수판(리액트 화면)에 지금 상태를 알려 줘요. 값이 바뀔 때만 보내요
+  let lastHud = '';
+  function pushHud() {
+    const h = { score: g.score, high: g.high, lives: g.lives, stage: g.stage };
+    const s = JSON.stringify(h);
+    if (s !== lastHud) { lastHud = s; onHud(h); }
+  }
 
-function makeStage() {
-  enemies = [];
-  myBullets = [];
-  enemyBullets = [];
-  diveTimer = DIVE_INTERVAL;
-  stageBanner = 2;
-  sound.stage();
-  const gapX = 46, gapY = 44;                       // 적 사이 간격이에요
-  const startX = W / 2 - (ENEMY_COLS - 1) * gapX / 2;
-  for (let row = 0; row < ENEMY_ROWS; row++) {
-    for (let col = 0; col < ENEMY_COLS; col++) {
-      const homeX = startX + col * gapX;
-      const homeY = 90 + row * gapY;
-      enemies.push({
-        homeX, homeY,                 // 대열 속 내 자리
-        x: homeX, y: -40 - row * 30,  // 처음엔 화면 위에서 내려와요
-        r: 15,
-        color: JELLY_COLORS[row % JELLY_COLORS.length],
-        mode: 'return',               // 'formation'(대열), 'dive'(돌진), 'return'(복귀)
-        t: 0,                         // 돌진을 시작한 뒤 흐른 시간
-        diveDir: 1,
-        diveStartX: 0,
-        wobble: Math.random() * 10,
+  const rate = () => 1 + (g.stage - 1) * STAGE_SPEED_UP;  // 스테이지별 속도 배율
+
+  function start() {
+    g.score = 0; g.lives = START_LIVES; g.stage = 1;
+    g.player.x = W / 2; g.player.alive = true; g.player.inv = INVINCIBLE_TIME;
+    g.sparks = []; g.rings = [];
+    g.mode = 'play';
+    keys.fire = false;
+    makeStage();
+    pushHud();
+  }
+
+  function makeStage() {
+    g.enemies = []; g.bullets = []; g.enemyBullets = [];
+    g.diveTimer = DIVE_INTERVAL;
+    g.banner = 2;
+    audio.stage();
+    const gapX = 48, gapY = 46;                 // 적 사이 간격이에요
+    const startX = W / 2 - (ENEMY_COLS - 1) * gapX / 2;
+    for (let row = 0; row < ENEMY_ROWS; row++) {
+      for (let col = 0; col < ENEMY_COLS; col++) {
+        const homeX = startX + col * gapX;
+        const homeY = 100 + row * gapY;
+        g.enemies.push({
+          homeX, homeY,
+          x: homeX + (col - ENEMY_COLS / 2) * 30, y: -40 - row * 40,  // 화면 위에서 날아 들어와요
+          r: 16,
+          type: row === 0 ? 'warden' : row < 3 ? 'stinger' : 'drone',   // 줄마다 적 종류가 달라요
+          mode: 'return', t: 0, dir: 1, sx: 0,
+          angle: 0, px: 0, py: 0,
+          blink: Math.random() * 6,
+        });
+      }
+    }
+  }
+
+  function formationPos(e) {
+    return { x: e.homeX + Math.sin(g.time * SWAY_SPEED) * SWAY_WIDTH, y: e.homeY };
+  }
+
+  // 폭발: 불꽃 조각 + 퍼지는 충격파 고리
+  function explode(x, y, big) {
+    const n = big ? 40 : 22;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 60 + Math.random() * (big ? 260 : 190);
+      g.sparks.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 0.35 + Math.random() * 0.5, max: 0.85,
+        color: Math.random() < 0.4 ? '#ffffff' : (Math.random() < 0.5 ? COLOR.light : COLOR.mid),
+        w: big ? 2.2 : 1.6,
       });
     }
-  }
-}
-
-// 대열이 좌우로 흔들릴 때, 지금 적의 자리 계산
-function formationPos(e) {
-  const sway = Math.sin(time * SWAY_SPEED) * 40;    // 40 = 흔들리는 폭이에요
-  return { x: e.homeX + sway, y: e.homeY };
-}
-
-// =====================================================================
-//  업데이트 (매 순간 위치와 상태를 계산해요)
-// =====================================================================
-function update(dt) {
-  time += dt;
-
-  // 별은 언제나 천천히 아래로 흘러가요
-  for (const s of stars) {
-    s.y += s.speed * dt;
-    if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
+    g.rings.push({ x, y, r: 4, life: 0.45, max: 0.45, big });
+    if (big) g.shake = 0.4;
   }
 
-  // 폭발 조각들 움직이기
-  for (const p of particles) {
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
+  function hitPlayer() {
+    g.lives--;
+    g.player.alive = false;
+    g.player.respawn = 1.6;
+    explode(g.player.x, g.player.y, true);
+    audio.hurt();
+    pushHud();
   }
-  particles = particles.filter(p => p.life > 0);
 
-  if (state !== 'play') return;
+  function addScore(v) {
+    g.score += v;
+    if (g.score > g.high) { g.high = g.score; saveHighScore(g.high); }
+    pushHud();
+  }
 
-  if (stageBanner > 0) stageBanner -= dt;
-  const rate = speedRate();
-
-  // ----- 내 우주선 -----
-  if (player.alive) {
-    if (keys.left)  player.x -= PLAYER_SPEED * dt;
-    if (keys.right) player.x += PLAYER_SPEED * dt;
-    player.x = Math.max(player.r + 4, Math.min(W - player.r - 4, player.x));
-    player.cooldown -= dt;
-    if (player.invincible > 0) player.invincible -= dt;
-
-    // 총알 쏘기
-    if (keys.fire && player.cooldown <= 0 && myBullets.length < MAX_MY_BULLETS) {
-      myBullets.push({ x: player.x, y: player.y - player.r });
-      player.cooldown = FIRE_DELAY;
-      sound.shoot();
+  // ------------------------------------------------------------------
+  //  update: 매 순간 위치와 충돌을 계산해요
+  // ------------------------------------------------------------------
+  function update(dt) {
+    g.time += dt;
+    g.nebulaY = (g.nebulaY + 8 * dt) % H;      // 성운이 아주 천천히 흘러가요
+    for (const s of stars) {
+      s.y += s.speed * dt;
+      if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
     }
-  } else {
-    // 맞은 뒤 잠깐 기다렸다가 다시 나타나요
-    player.respawn -= dt;
-    if (player.respawn <= 0) {
-      if (lives <= 0) {
-        gameOver();
-        return;
+    for (const p of g.sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.97; p.vy *= 0.97; p.life -= dt; }
+    g.sparks = g.sparks.filter(p => p.life > 0);
+    for (const r of g.rings) { r.r += (r.big ? 220 : 150) * dt; r.life -= dt; }
+    g.rings = g.rings.filter(r => r.life > 0);
+    if (g.shake > 0) g.shake -= dt;
+
+    if (g.mode !== 'play') return;
+    if (g.banner > 0) g.banner -= dt;
+    const k = rate();
+    const p = g.player;
+
+    // ----- 내 전투기 -----
+    if (p.alive) {
+      let move = 0;
+      if (keys.left) move -= 1;
+      if (keys.right) move += 1;
+      p.x += move * PLAYER_SPEED * dt;
+      p.x = Math.max(24, Math.min(W - 24, p.x));
+      p.tilt += (move * 0.35 - p.tilt) * Math.min(1, dt * 10);   // 움직이는 쪽으로 살짝 기울어요
+      p.cool -= dt;
+      if (p.inv > 0) p.inv -= dt;
+      if (keys.fire && p.cool <= 0 && g.bullets.length < MAX_MY_BULLETS) {
+        g.bullets.push({ x: p.x, y: p.y - 26 });
+        p.cool = FIRE_DELAY;
+        audio.shoot();
       }
-      player.alive = true;
-      player.x = W / 2;
-      player.invincible = INVINCIBLE_TIME;
-      enemyBullets = [];
-    }
-  }
-
-  // ----- 내 총알 -----
-  for (const b of myBullets) b.y -= BULLET_SPEED * dt;
-  myBullets = myBullets.filter(b => b.y > -10 && !b.dead);
-
-  // ----- 적 총알 -----
-  for (const b of enemyBullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
-  enemyBullets = enemyBullets.filter(b => b.y < H + 10 && b.x > -10 && b.x < W + 10 && !b.dead);
-
-  // ----- 적 돌진 시키기 -----
-  diveTimer -= dt;
-  if (diveTimer <= 0) {
-    // 스테이지가 오를수록 더 자주 돌진해요
-    diveTimer = (DIVE_INTERVAL / rate) * (0.6 + Math.random() * 0.8);
-    const ready = enemies.filter(e => e.mode === 'formation');
-    if (ready.length > 0) {
-      const e = ready[Math.floor(Math.random() * ready.length)];
-      e.mode = 'dive';
-      e.t = 0;
-      e.diveStartX = e.x;
-      e.diveDir = e.x < W / 2 ? 1 : -1;  // 화면 왼쪽 적은 오른쪽으로 휘어 돌아요
-    }
-  }
-
-  // ----- 적 움직이기 -----
-  for (const e of enemies) {
-    if (e.mode === 'formation') {
-      const p = formationPos(e);
-      e.x = p.x; e.y = p.y;
-    } else if (e.mode === 'dive') {
-      // 곡선 돌진: 아래로 내려가면서 사인(물결) 모양으로 좌우로 휘어요
-      e.t += dt;
-      e.y += DIVE_SPEED * rate * dt;
-      e.x = e.diveStartX + Math.sin(e.t * 2.2) * 110 * e.diveDir;
-      e.x = Math.max(e.r, Math.min(W - e.r, e.x));
-
-      // 돌진 중에 가끔 내 쪽으로 총을 쏴요
-      if (player.alive && e.y < H - 160 && Math.random() < ENEMY_FIRE_CHANCE * dt) {
-        const dx = player.x - e.x, dy = player.y - e.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const sp = ENEMY_BULLET_SPEED * Math.min(rate, 1.8);
-        enemyBullets.push({ x: e.x, y: e.y + e.r, vx: dx / len * sp * 0.5, vy: Math.abs(dy / len * sp) + sp * 0.5 });
-      }
-
-      // 화면 아래로 나가면 위에서 다시 나타나 대열로 돌아가요
-      if (e.y > H + 30) {
-        e.y = -30;
-        e.x = e.homeX;
-        e.mode = 'return';
-      }
-    } else if (e.mode === 'return') {
-      // 내 자리로 부드럽게 날아가요
-      const p = formationPos(e);
-      const dx = p.x - e.x, dy = p.y - e.y;
-      const dist = Math.hypot(dx, dy);
-      const sp = 180 * rate * dt;
-      if (dist <= sp) { e.mode = 'formation'; e.x = p.x; e.y = p.y; }
-      else { e.x += dx / dist * sp; e.y += dy / dist * sp; }
-    }
-  }
-
-  // ----- 충돌 검사: 내 총알 ↔ 적 -----
-  for (const b of myBullets) {
-    for (const e of enemies) {
-      if (!e.dead && Math.hypot(b.x - e.x, b.y - e.y) < e.r + 4) {
-        e.dead = true;
-        b.dead = true;
-        score += (e.mode === 'dive') ? SCORE_DIVING : SCORE_FORMATION;
-        if (score > highScore) { highScore = score; saveHighScore(highScore); }
-        explode(e.x, e.y, e.color);
-        sound.pop();
-        break;
+    } else {
+      p.respawn -= dt;
+      if (p.respawn <= 0) {
+        if (g.lives <= 0) {               // 목숨이 0이면 게임 오버
+          g.mode = 'over';
+          saveHighScore(g.high);
+          onGameOver({ score: g.score, high: g.high });
+          return;
+        }
+        p.alive = true; p.x = W / 2; p.inv = INVINCIBLE_TIME; p.tilt = 0;
+        g.enemyBullets = [];
       }
     }
-  }
-  enemies = enemies.filter(e => !e.dead);
-  myBullets = myBullets.filter(b => !b.dead);
 
-  // ----- 충돌 검사: 적/적 총알 ↔ 나 -----
-  if (player.alive && player.invincible <= 0) {
-    for (const b of enemyBullets) {
-      if (Math.hypot(b.x - player.x, b.y - player.y) < player.r - 4) { b.dead = true; hitPlayer(); break; }
+    // ----- 총알 이동 -----
+    for (const b of g.bullets) b.y -= BULLET_SPEED * dt;
+    g.bullets = g.bullets.filter(b => b.y > -20 && !b.dead);
+    for (const b of g.enemyBullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
+    g.enemyBullets = g.enemyBullets.filter(b => b.y < H + 20 && b.x > -20 && b.x < W + 20 && !b.dead);
+
+    // ----- 가끔 한 대씩 돌진 시키기 -----
+    g.diveTimer -= dt;
+    if (g.diveTimer <= 0) {
+      g.diveTimer = (DIVE_INTERVAL / k) * (0.6 + Math.random() * 0.8);
+      const ready = g.enemies.filter(e => e.mode === 'formation');
+      if (ready.length) {
+        const e = ready[Math.floor(Math.random() * ready.length)];
+        e.mode = 'dive'; e.t = 0; e.sx = e.x;
+        e.dir = e.x < W / 2 ? 1 : -1;
+      }
     }
-    if (player.alive) {
-      for (const e of enemies) {
-        if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + player.r - 6) {
-          e.dead = true;
-          explode(e.x, e.y, e.color);
-          hitPlayer();
+
+    // ----- 적 움직이기 -----
+    for (const e of g.enemies) {
+      e.px = e.x; e.py = e.y;
+      if (e.mode === 'formation') {
+        const fp = formationPos(e); e.x = fp.x; e.y = fp.y;
+      } else if (e.mode === 'dive') {
+        // 곡선 돌진: 아래로 내려가며 물결 모양으로 좌우로 휘어요
+        e.t += dt;
+        e.y += DIVE_SPEED * k * dt;
+        e.x = e.sx + Math.sin(e.t * 2.2) * 120 * e.dir;
+        e.x = Math.max(e.r, Math.min(W - e.r, e.x));
+        if (p.alive && e.y < H - 170 && Math.random() < ENEMY_FIRE_CHANCE * dt) {
+          const dx = p.x - e.x, dy = p.y - e.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const sp = ENEMY_BULLET_SPEED * Math.min(k, 1.8);
+          g.enemyBullets.push({ x: e.x, y: e.y + 14, vx: dx / len * sp * 0.5, vy: Math.abs(dy / len) * sp * 0.6 + sp * 0.5 });
+        }
+        if (e.y > H + 30) { e.y = -30; e.x = e.homeX; e.mode = 'return'; }   // 아래로 빠지면 위에서 복귀
+      } else {
+        // 자기 자리로 부드럽게 돌아가요
+        const fp = formationPos(e);
+        const dx = fp.x - e.x, dy = fp.y - e.y;
+        const dist = Math.hypot(dx, dy);
+        const sp = 200 * k * dt;
+        if (dist <= sp) { e.mode = 'formation'; e.x = fp.x; e.y = fp.y; }
+        else { e.x += dx / dist * sp; e.y += dy / dist * sp; }
+      }
+      // 날아가는 방향으로 몸을 돌려요 (대열에서는 정면을 봐요)
+      let target = 0;
+      if (e.mode !== 'formation') {
+        const vx = e.x - e.px, vy = e.y - e.py;
+        if (Math.hypot(vx, vy) > 0.3) target = Math.atan2(vx, vy) * -1;
+      }
+      let diff = target - e.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      e.angle += diff * Math.min(1, dt * 8);
+    }
+
+    // ----- 충돌: 내 레이저 ↔ 적 -----
+    for (const b of g.bullets) {
+      for (const e of g.enemies) {
+        if (!e.dead && Math.abs(b.x - e.x) < e.r + 3 && Math.abs(b.y - e.y) < e.r + 10) {
+          e.dead = true; b.dead = true;
+          addScore(e.mode === 'dive' ? SCORE_DIVING : SCORE_FORMATION);
+          explode(e.x, e.y, false);
+          audio.pop();
           break;
         }
       }
-      enemies = enemies.filter(e => !e.dead);
+    }
+    g.enemies = g.enemies.filter(e => !e.dead);
+    g.bullets = g.bullets.filter(b => !b.dead);
+
+    // ----- 충돌: 적·적 총알 ↔ 나 -----
+    if (p.alive && p.inv <= 0) {
+      for (const b of g.enemyBullets) {
+        if (Math.hypot(b.x - p.x, b.y - p.y) < p.r - 4) { b.dead = true; hitPlayer(); break; }
+      }
+      if (p.alive) {
+        for (const e of g.enemies) {
+          if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r - 8) {
+            e.dead = true; explode(e.x, e.y, false); hitPlayer(); break;
+          }
+        }
+        g.enemies = g.enemies.filter(e => !e.dead);
+      }
+    }
+
+    // ----- 적을 모두 없애면 다음 스테이지 -----
+    if (g.enemies.length === 0 && p.alive) {
+      g.stage++;
+      makeStage();
+      pushHud();
     }
   }
 
-  // ----- 적을 모두 없애면 다음 스테이지! -----
-  if (enemies.length === 0 && player.alive) {
-    stage++;
-    makeStage();
+  // ------------------------------------------------------------------
+  //  그리기
+  // ------------------------------------------------------------------
+  function drawBackground() {
+    // 미리 그려 둔 성운을 천천히 아래로 흘려요
+    ctx.drawImage(nebula, 0, g.nebulaY - H, W, H * 2);
+
+    // 멀리 떠 있는 행성 (빛을 받은 쪽은 밝고 반대쪽은 어둡게)
+    const px = 390, py = 520 + Math.sin(g.time * 0.05) * 6, pr = 70;
+    const pg = ctx.createRadialGradient(px - 30, py - 30, 5, px, py, pr);
+    pg.addColorStop(0, COLOR.mid);
+    pg.addColorStop(0.5, COLOR.deep);
+    pg.addColorStop(1, COLOR.dark);
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = hexA(COLOR.light, 0.25); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(px, py, pr, Math.PI * 1.05, Math.PI * 1.7); ctx.stroke();  // 행성 테두리 빛
+    ctx.globalAlpha = 1;
+
+    // 별
+    for (const s of stars) {
+      ctx.globalAlpha = 0.5 + Math.sin(g.time * 2 + s.tw) * 0.3;
+      ctx.fillStyle = s.size > 1.2 ? '#ffffff' : COLOR.light;
+      ctx.fillRect(s.x, s.y, s.size, s.size * (s.speed > 50 ? 2.5 : 1));
+    }
+    ctx.globalAlpha = 1;
   }
-}
 
-// 내가 맞았을 때
-function hitPlayer() {
-  lives--;
-  player.alive = false;
-  player.respawn = 1.5;          // 다시 나타나기까지 기다리는 시간(초)
-  explode(player.x, player.y, '#ffd6e8', 30);
-  sound.hurt();
-}
-
-function gameOver() {
-  state = 'over';
-  if (score > highScore) highScore = score;
-  saveHighScore(highScore);
-}
-
-// 폭발 효과: 작은 동그라미 조각들이 사방으로 퍼져요
-function explode(x, y, color, count) {
-  count = count || 14;
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = Math.random() * 140 + 40;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: Math.random() * 0.4 + 0.3,
-      maxLife: 0.7,
-      size: Math.random() * 3 + 2,
-      color: Math.random() < 0.3 ? '#ffffff' : color,
-    });
+  // 빛나는 동그란 불빛 (엔진 불꽃, 눈 등에 써요)
+  function glow(x, y, r, color, a) {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, hexA('#ffffff', a));
+    rg.addColorStop(0.3, hexA(color, a * 0.8));
+    rg.addColorStop(1, hexA(color, 0));
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
-}
 
-// =====================================================================
-//  그리기
-// =====================================================================
-function drawBackground() {
-  // 밤하늘 그라데이션 (위는 진한 남색, 아래는 보랏빛)
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#1e1a45');
-  g.addColorStop(1, '#3b2c63');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  // 내 전투기 "몽글 1호": 금속 느낌의 날렵한 전투기
+  function drawPlayer() {
+    const p = g.player;
+    if (!p.alive) return;
+    if (p.inv > 0 && Math.floor(g.time * 12) % 2 === 0) return;   // 무적일 때 깜빡여요
+    ctx.save();
+    ctx.translate(p.x, p.y);
 
-  for (const s of stars) {
-    ctx.globalAlpha = 0.55 + Math.sin(time * 3 + s.twinkle) * 0.35; // 반짝반짝
-    ctx.fillStyle = s.color;
+    // 엔진 불꽃 (흔들흔들)
+    const fl = 1 + Math.sin(g.time * 40) * 0.15 + Math.random() * 0.1;
+    glow(-6, 22, 12 * fl, COLOR.mid, 0.9);
+    glow(6, 22, 12 * fl, COLOR.mid, 0.9);
+    ctx.fillStyle = hexA(COLOR.light, 0.8);
+    ctx.beginPath(); ctx.ellipse(-6, 24, 2.5, 7 * fl, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(6, 24, 2.5, 7 * fl, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 좌우로 움직일 때 살짝 좁아져서 기울어진 것처럼 보여요
+    ctx.scale(1 - Math.abs(p.tilt) * 0.25, 1);
+
+    // 날개 (가운데가 밝은 금속 그라데이션)
+    let lg = ctx.createLinearGradient(-26, 0, 26, 0);
+    lg.addColorStop(0, COLOR.dark);
+    lg.addColorStop(0.35 + p.tilt * 0.3, COLOR.mid);
+    lg.addColorStop(0.5, COLOR.light);
+    lg.addColorStop(0.65 + p.tilt * 0.3, COLOR.mid);
+    lg.addColorStop(1, COLOR.dark);
+    ctx.fillStyle = lg;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
+    ctx.moveTo(0, -8);
+    ctx.lineTo(26, 10); ctx.lineTo(25, 16); ctx.lineTo(9, 14);
+    ctx.lineTo(9, 20); ctx.lineTo(-9, 20); ctx.lineTo(-9, 14);
+    ctx.lineTo(-25, 16); ctx.lineTo(-26, 10);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = hexA(COLOR.dark, 0.9); ctx.lineWidth = 1; ctx.stroke();
 
-// 내 우주선 "몽글이" 그리기: 동글동글한 우주선
-function drawPlayer() {
-  if (!player.alive) return;
-  // 무적일 때는 깜빡깜빡
-  if (player.invincible > 0 && Math.floor(time * 10) % 2 === 0) return;
-  const x = player.x, y = player.y;
+    // 날개 끝 표시등
+    ctx.fillStyle = COLOR.light;
+    ctx.fillRect(23, 10, 2, 5); ctx.fillRect(-25, 10, 2, 5);
 
-  // 엔진 불꽃 (흔들흔들)
-  const flame = 8 + Math.sin(time * 30) * 3;
-  ctx.fillStyle = '#ffe29a';
-  ctx.beginPath();
-  ctx.moveTo(x - 7, y + 16);
-  ctx.quadraticCurveTo(x, y + 16 + flame * 2, x + 7, y + 16);
-  ctx.fill();
-
-  // 양쪽 날개 (동그란 귀 모양)
-  ctx.fillStyle = '#c7b8ff';
-  ctx.beginPath(); ctx.arc(x - 20, y + 8, 9, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 20, y + 8, 9, 0, Math.PI * 2); ctx.fill();
-
-  // 몸통 (분홍 동그라미)
-  ctx.fillStyle = '#ffb3c7';
-  ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2); ctx.fill();
-
-  // 유리창 (하늘색)
-  ctx.fillStyle = '#c9f2e7';
-  ctx.beginPath(); ctx.arc(x, y - 4, 11, 0, Math.PI * 2); ctx.fill();
-
-  // 유리창 속 반짝이 눈과 미소
-  ctx.fillStyle = '#4a3a66';
-  ctx.beginPath(); ctx.arc(x - 4, y - 5, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 4, y - 5, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#4a3a66'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(x, y - 2, 3, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-
-  // 유리창 하이라이트
-  ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.beginPath(); ctx.arc(x - 6, y - 10, 2.5, 0, Math.PI * 2); ctx.fill();
-}
-
-// 적 "젤리몽" 그리기: 말랑말랑 젤리 외계 생물
-function drawJelly(e) {
-  const x = e.x, y = e.y, r = e.r;
-  const squish = Math.sin(time * 6 + e.wobble) * 1.5;  // 말랑말랑 움직임
-
-  ctx.fillStyle = e.color;
-  ctx.beginPath();
-  // 둥근 머리
-  ctx.arc(x, y, r + squish * 0.3, Math.PI, 0);
-  // 아래쪽 물결 모양 다리
-  const bottom = y + r * 0.7 + squish;
-  ctx.lineTo(x + r, bottom);
-  for (let i = 0; i < 4; i++) {
-    const x1 = x + r - (i + 0.5) * (r * 2 / 4);
-    const x2 = x + r - (i + 1) * (r * 2 / 4);
-    ctx.quadraticCurveTo(x1, bottom + 6, x2, bottom);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // 더듬이
-  ctx.strokeStyle = e.color; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x - 5, y - r + 2); ctx.lineTo(x - 8, y - r - 6); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x + 5, y - r + 2); ctx.lineTo(x + 8, y - r - 6); ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(x - 8, y - r - 7, 2.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 8, y - r - 7, 2.5, 0, Math.PI * 2); ctx.fill();
-
-  // 눈 (흰자 + 까만 눈동자 + 반짝이)
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(x - 5, y - 2, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 5, y - 2, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#3d2f55';
-  ctx.beginPath(); ctx.arc(x - 5, y - 1, 2.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 5, y - 1, 2.2, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(x - 4, y - 2, 0.9, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 6, y - 2, 0.9, 0, Math.PI * 2); ctx.fill();
-
-  // 볼터치
-  ctx.fillStyle = 'rgba(255,120,160,0.45)';
-  ctx.beginPath(); ctx.arc(x - 10, y + 4, 2.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 10, y + 4, 2.5, 0, Math.PI * 2); ctx.fill();
-
-  // 입: 대열에선 웃는 입, 돌진할 땐 "오!" 하는 입
-  ctx.strokeStyle = '#3d2f55'; ctx.fillStyle = '#3d2f55'; ctx.lineWidth = 1.5;
-  if (e.mode === 'dive') {
-    ctx.beginPath(); ctx.arc(x, y + 5, 2.2, 0, Math.PI * 2); ctx.fill();
-  } else {
-    ctx.beginPath(); ctx.arc(x, y + 3, 3, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-  }
-}
-
-function drawBullets() {
-  // 내 총알: 노란 별빛 막대
-  ctx.fillStyle = '#fff3b0';
-  for (const b of myBullets) {
+    // 몸통
+    lg = ctx.createLinearGradient(-8, 0, 8, 0);
+    lg.addColorStop(0, COLOR.deep);
+    lg.addColorStop(0.45, COLOR.light);
+    lg.addColorStop(1, COLOR.deep);
+    ctx.fillStyle = lg;
     ctx.beginPath();
-    ctx.ellipse(b.x, b.y, 3, 8, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, -28);
+    ctx.quadraticCurveTo(8, -12, 8, 4);
+    ctx.lineTo(7, 20); ctx.lineTo(-7, 20); ctx.lineTo(-8, 4);
+    ctx.quadraticCurveTo(-8, -12, 0, -28);
     ctx.fill();
-  }
-  // 적 총알: 분홍색 동글동글 구슬
-  for (const b of enemyBullets) {
-    ctx.fillStyle = '#ff8fb1';
-    ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(b.x - 1.5, b.y - 1.5, 1.5, 0, Math.PI * 2); ctx.fill();
-  }
-}
+    ctx.strokeStyle = COLOR.dark; ctx.stroke();
 
-function drawParticles() {
-  for (const p of particles) {
-    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-    ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
+    // 몸통 패널 선 (금속판 이음새)
+    ctx.strokeStyle = hexA(COLOR.dark, 0.6); ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-6, 6); ctx.lineTo(6, 6); ctx.moveTo(-6, 13); ctx.lineTo(6, 13); ctx.stroke();
 
-// 작은 하트 (목숨 표시용)
-function drawHeart(x, y, s, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x, y + s * 0.3);
-  ctx.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3);
-  ctx.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s);
-  ctx.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3);
-  ctx.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3);
-  ctx.fill();
-}
+    // 조종석 유리 (반짝이는 하이라이트 포함)
+    lg = ctx.createLinearGradient(0, -20, 0, 0);
+    lg.addColorStop(0, COLOR.mid);
+    lg.addColorStop(1, COLOR.dark);
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.ellipse(0, -9, 3.8, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath(); ctx.ellipse(-1.2, -12, 1, 3, 0, 0, Math.PI * 2); ctx.fill();
 
-// 점수, 최고 점수, 목숨, 스테이지 표시
-function drawHUD() {
-  ctx.textBaseline = 'top';
-  ctx.font = 'bold 15px "Malgun Gothic", sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffd6e8';
-  ctx.fillText('점수 ' + score, 14, 12);
-  ctx.fillStyle = '#c9f2e7';
-  ctx.fillText('최고 ' + highScore, 14, 32);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#fff3b0';
-  ctx.fillText('STAGE ' + stage, W - 14, 12);
-  for (let i = 0; i < lives; i++) {
-    drawHeart(W - 22 - i * 22, 34, 16, '#ff8fb1');
-  }
-}
-
-// 가운데 글자 쓰기 도우미
-function centerText(text, y, size, color) {
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold ' + size + 'px "Malgun Gothic", sans-serif';
-  ctx.fillStyle = color;
-  ctx.fillText(text, W / 2, y);
-}
-
-function drawTitle() {
-  // 둥실둥실 떠 있는 젤리몽 친구들
-  const demo = ['#ffb3c7', '#c7b8ff', '#a8e6cf', '#ffe29a'];
-  for (let i = 0; i < 4; i++) {
-    drawJelly({ x: W / 2 - 105 + i * 70, y: 330 + Math.sin(time * 2 + i) * 8, r: 18, color: demo[i], wobble: i, mode: 'formation' });
-  }
-  centerText('몽글몽글', 160, 48, '#ffd6e8');
-  centerText('별빛 대작전', 215, 40, '#c9f2e7');
-  centerText('장난꾸러기 젤리몽들을 막아 주세요!', 270, 16, '#e3d7ff');
-  if (Math.floor(time * 2) % 2 === 0) {
-    centerText('스페이스바를 눌러 시작', 430, 22, '#fff3b0');
-  }
-  centerText('← → 이동   스페이스 발사', 480, 15, '#e3d7ff');
-  centerText('(스마트폰은 아래 버튼을 눌러요)', 505, 13, '#b9a9e0');
-  centerText('최고 점수 ' + highScore, 560, 17, '#c9f2e7');
-}
-
-function drawGameOver() {
-  ctx.fillStyle = 'rgba(30, 26, 69, 0.6)';
-  ctx.fillRect(0, 0, W, H);
-  centerText('게임 오버', 220, 46, '#ffb3c7');
-  centerText('최종 점수  ' + score, 300, 26, '#fff3b0');
-  centerText('최고 점수  ' + highScore, 340, 20, '#c9f2e7');
-  if (Math.floor(time * 2) % 2 === 0) {
-    centerText('스페이스바를 눌러 다시 하기', 430, 20, '#ffffff');
-  }
-}
-
-function draw() {
-  drawBackground();
-
-  if (state === 'title') {
-    drawTitle();
-    drawParticles();
-    return;
+    ctx.restore();
   }
 
-  for (const e of enemies) drawJelly(e);
-  drawPlayer();
-  drawBullets();
-  drawParticles();
-  drawHUD();
+  // 적 3종류 그리기
+  function drawEnemy(e) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(e.angle);
+    const eyeOn = (Math.sin(g.time * 3 + e.blink) > -0.9);   // 눈이 가끔 깜빡여요
+    const flap = Math.sin(g.time * 8 + e.blink) * 0.15;       // 날개 퍼덕임
 
-  if (state === 'play' && stageBanner > 0) {
-    centerText('STAGE ' + stage, H / 2, 40, '#fff3b0');
+    if (e.type === 'warden') {
+      // 워든: 가장 위에 있는 두꺼운 장갑의 지휘선
+      const lg = ctx.createLinearGradient(-18, -16, 18, 16);
+      lg.addColorStop(0, COLOR.mid); lg.addColorStop(0.5, COLOR.deep); lg.addColorStop(1, COLOR.dark);
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 6 + i * Math.PI / 3;
+        const rx = 18 * Math.cos(a), ry = 15 * Math.sin(a);
+        i ? ctx.lineTo(rx, ry) : ctx.moveTo(rx, ry);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = hexA(COLOR.light, 0.5); ctx.lineWidth = 1; ctx.stroke();
+      // 양쪽 포신
+      ctx.fillStyle = COLOR.dark;
+      ctx.fillRect(-14, 8, 4, 9); ctx.fillRect(10, 8, 4, 9);
+      ctx.fillStyle = COLOR.mid;
+      ctx.fillRect(-14, 15, 4, 2); ctx.fillRect(10, 15, 4, 2);
+      // 장갑판 선
+      ctx.strokeStyle = hexA(COLOR.dark, 0.8);
+      ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-8, 0); ctx.moveTo(8, 0); ctx.lineTo(18, 0); ctx.stroke();
+      // 가운데 빛나는 눈
+      ctx.fillStyle = COLOR.dark;
+      ctx.beginPath(); ctx.ellipse(0, 2, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+      if (eyeOn) { glow(0, 2, 10, COLOR.light, 0.95); }
+    } else if (e.type === 'stinger') {
+      // 스팅어: 곤충처럼 생긴 날개 달린 전투정
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        ctx.rotate(flap);
+        const wg = ctx.createLinearGradient(0, 0, 20, 0);
+        wg.addColorStop(0, hexA(COLOR.light, 0.7));
+        wg.addColorStop(1, hexA(COLOR.mid, 0.15));
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.moveTo(3, -4);
+        ctx.quadraticCurveTo(22, -16, 20, 2);
+        ctx.quadraticCurveTo(12, 6, 3, 4);
+        ctx.fill();
+        ctx.strokeStyle = hexA(COLOR.light, 0.6); ctx.lineWidth = 0.8; ctx.stroke();
+        ctx.restore();
+      }
+      // 몸통 (위에서 아래로 길쭉한 마디)
+      const bg = ctx.createLinearGradient(-7, 0, 7, 0);
+      bg.addColorStop(0, COLOR.dark); bg.addColorStop(0.5, COLOR.mid); bg.addColorStop(1, COLOR.dark);
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.ellipse(0, -4, 7, 9, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, 9, 4.5, 6, 0, 0, Math.PI * 2); ctx.fill();
+      // 집게 (앞으로 뻗은 턱)
+      ctx.strokeStyle = COLOR.deep; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(-3, 13); ctx.quadraticCurveTo(-6, 18, -2, 20); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(3, 13); ctx.quadraticCurveTo(6, 18, 2, 20); ctx.stroke();
+      // 두 눈
+      if (eyeOn) { glow(-3, 1, 5, COLOR.light, 0.95); glow(3, 1, 5, COLOR.light, 0.95); }
+    } else {
+      // 드론: 고리가 달린 둥근 정찰기
+      ctx.strokeStyle = hexA(COLOR.light, 0.55); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 0, 17, 5, 0, 0, Math.PI * 2); ctx.stroke();
+      const sg = ctx.createRadialGradient(-4, -5, 1, 0, 0, 12);
+      sg.addColorStop(0, COLOR.light); sg.addColorStop(0.4, COLOR.mid); sg.addColorStop(1, COLOR.dark);
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill();
+      // 고리 앞쪽 (구슬 앞을 지나가는 부분)
+      ctx.strokeStyle = hexA(COLOR.light, 0.8);
+      ctx.beginPath(); ctx.ellipse(0, 0, 17, 5, 0, 0.1, Math.PI - 0.1); ctx.stroke();
+      // 아래를 보는 렌즈
+      ctx.fillStyle = COLOR.dark;
+      ctx.beginPath(); ctx.arc(0, 4, 4, 0, Math.PI * 2); ctx.fill();
+      if (eyeOn) glow(0, 4, 6, COLOR.light, 0.9);
+    }
+    ctx.restore();
   }
-  if (state === 'over') drawGameOver();
+
+  function drawBullets() {
+    // 내 레이저: 하얀 심 + 파란 빛
+    for (const b of g.bullets) {
+      ctx.fillStyle = hexA(COLOR.mid, 0.35);
+      ctx.fillRect(b.x - 4, b.y - 12, 8, 24);
+      ctx.fillStyle = COLOR.light;
+      ctx.fillRect(b.x - 1.5, b.y - 11, 3, 22);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(b.x - 0.6, b.y - 10, 1.2, 20);
+    }
+    // 적 총알: 빛나는 에너지 구슬
+    for (const b of g.enemyBullets) {
+      glow(b.x, b.y, 9, COLOR.mid, 0.9);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(b.x, b.y, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawEffects() {
+    // 충격파 고리
+    for (const r of g.rings) {
+      ctx.strokeStyle = hexA(COLOR.light, (r.life / r.max) * 0.8);
+      ctx.lineWidth = r.big ? 3 : 2;
+      ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke();
+      if (r.life > r.max - 0.08) glow(r.x, r.y, r.big ? 50 : 30, COLOR.light, 0.9);   // 터지는 순간 번쩍
+    }
+    // 불꽃 조각 (날아가는 방향으로 길쭉한 선)
+    ctx.lineCap = 'round';
+    for (const p of g.sparks) {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.w;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (g.shake > 0) {     // 내가 맞으면 화면이 흔들려요
+      const s = g.shake * 12;
+      ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+    }
+    drawBackground();
+    if (g.mode !== 'title') {
+      for (const e of g.enemies) drawEnemy(e);
+      drawPlayer();
+      drawBullets();
+    }
+    drawEffects();
+    if (g.mode === 'play' && g.banner > 0) {
+      ctx.globalAlpha = Math.min(1, g.banner);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '900 34px Orbitron, sans-serif';
+      ctx.fillStyle = COLOR.light;
+      ctx.fillText('STAGE ' + g.stage, W / 2, H / 2 + 40);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  //  게임 반복 (update → draw 를 계속 되풀이)
+  // ------------------------------------------------------------------
+  let last = performance.now();
+  let raf = 0;
+  function loop(now) {
+    let dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.05) dt = 0.05;     // 창을 잠깐 내려 두었다 와도 순간이동하지 않게 해요
+    update(dt);
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+  raf = requestAnimationFrame(loop);
+  pushHud();
+
+  return {
+    keys,
+    start,
+    get mode() { return g.mode; },
+    stop() { cancelAnimationFrame(raf); },
+    _g: g,   // 테스트용
+  };
 }
 
 // =====================================================================
-//  게임 반복 (1초에 약 60번 update → draw 를 되풀이해요)
+//  리액트 화면 조각(컴포넌트)들
 // =====================================================================
-let lastTime = performance.now();
-function loop(now) {
-  let dt = (now - lastTime) / 1000;
-  lastTime = now;
-  if (dt > 0.05) dt = 0.05;   // 창을 잠깐 내려 두었다 와도 순간이동하지 않게 해요
-  update(dt);
-  draw();
-  requestAnimationFrame(loop);
+const { useState, useEffect, useRef } = React;
+
+// 목숨 아이콘 (작은 전투기 모양)
+function LifeIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 20 20">
+      <path d="M10 1 L13 9 L19 12 L19 14 L13 13 L12 18 L8 18 L7 13 L1 14 L1 12 L7 9 Z"
+            fill="#BEE3F8" stroke="#3A86BE" strokeWidth="1" />
+    </svg>
+  );
 }
-requestAnimationFrame(loop);
+
+// 위쪽 점수판
+function Hud({ hud }) {
+  return (
+    <div className="hud">
+      <div className="block">
+        <span className="label num">SCORE</span>
+        <span className="value num">{String(hud.score).padStart(6, '0')}</span>
+      </div>
+      <div className="block" style={{ alignItems: 'center' }}>
+        <span className="label num">HIGH SCORE</span>
+        <span className="value num">{String(hud.high).padStart(6, '0')}</span>
+      </div>
+      <div className="block right">
+        <span className="label num">STAGE {hud.stage}</span>
+        <div className="lives">
+          {Array.from({ length: Math.max(0, hud.lives) }).map((_, i) => <LifeIcon key={i} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 시작 화면
+function TitleScreen({ high, onStart }) {
+  return (
+    <div className="overlay" onPointerDown={onStart}>
+      <div className="title-en">MONGGLE<br />STAR SQUAD</div>
+      <div className="title-ko">몽글 별빛 대작전</div>
+      <div className="story">
+        정체불명의 함대가 은하 경계선에 나타났어요.<br />
+        전투기 <b>몽글 1호</b>를 타고 막아 주세요!
+      </div>
+      <div className="press">스페이스바를 눌러 시작</div>
+      <div className="help">
+        ← → 이동 · 스페이스 발사<br />
+        스마트폰은 아래 버튼을 사용해요
+      </div>
+      <div className="help num">HIGH SCORE {high}</div>
+    </div>
+  );
+}
+
+// 게임 오버 화면
+function GameOverScreen({ result, onStart }) {
+  const isRecord = result.score > 0 && result.score >= result.high;
+  return (
+    <div className="overlay" onPointerDown={onStart}>
+      <div className="big">GAME OVER</div>
+      <div className="result">최종 점수 <b className="num">{result.score}</b></div>
+      {isRecord && <div className="new-record">★ 새 최고 기록! ★</div>}
+      <div className="result">최고 점수 <span className="num">{result.high}</span></div>
+      <div className="press">스페이스바를 눌러 다시 하기</div>
+    </div>
+  );
+}
+
+// 아래 터치 버튼 (누르고 있는 동안 계속 작동해요)
+function TouchButton({ label, className, onChange }) {
+  const [on, setOn] = useState(false);
+  const set = (v) => (e) => { e.preventDefault(); setOn(v); onChange(v); };
+  return (
+    <button
+      className={(className || '') + (on ? ' on' : '')}
+      onPointerDown={set(true)}
+      onPointerUp={set(false)}
+      onPointerLeave={set(false)}
+      onPointerCancel={set(false)}
+      onContextMenu={(e) => e.preventDefault()}
+    >{label}</button>
+  );
+}
+
+// =====================================================================
+//  앱 전체
+// =====================================================================
+function App() {
+  const canvasRef = useRef(null);
+  const gameRef = useRef(null);
+  const [screen, setScreen] = useState('title');   // 'title' | 'play' | 'over'
+  const [hud, setHud] = useState({ score: 0, high: loadHighScore(), lives: START_LIVES, stage: 1 });
+  const [result, setResult] = useState({ score: 0, high: 0 });
+  const [soundOn, setSoundOn] = useState(true);
+  const [size, setSize] = useState(360);
+
+  // 화면 크기에 맞춰 게임 화면 크기를 정해요
+  useEffect(() => {
+    const fit = () => {
+      const w = Math.min(window.innerWidth - 16, (window.innerHeight - 100) * 0.75, 540);
+      setSize(Math.max(240, w));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+
+  // 게임 엔진을 한 번만 만들어요
+  useEffect(() => {
+    const game = createGame(
+      canvasRef.current,
+      (h) => setHud(h),
+      (r) => { setResult(r); setScreen('over'); }
+    );
+    gameRef.current = game;
+    window.__game = game;   // 테스트용
+    return () => game.stop();
+  }, []);
+
+  const startGame = () => {
+    audio.init();
+    const game = gameRef.current;
+    if (game && game.mode !== 'play') {
+      game.start();
+      setScreen('play');
+    }
+  };
+
+  // 키보드 입력
+  useEffect(() => {
+    const down = (e) => {
+      const game = gameRef.current;
+      if (!game) return;
+      audio.init();
+      if (e.code === 'ArrowLeft') game.keys.left = true;
+      if (e.code === 'ArrowRight') game.keys.right = true;
+      if (e.code === 'Space') {
+        if (!e.repeat && game.mode !== 'play') startGame();
+        else game.keys.fire = true;
+      }
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+    };
+    const up = (e) => {
+      const game = gameRef.current;
+      if (!game) return;
+      if (e.code === 'ArrowLeft') game.keys.left = false;
+      if (e.code === 'ArrowRight') game.keys.right = false;
+      if (e.code === 'Space') game.keys.fire = false;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, []);
+
+  const toggleSound = (e) => {
+    e.stopPropagation();
+    audio.init();
+    audio.on = !audio.on;
+    setSoundOn(audio.on);
+    e.currentTarget.blur();   // 스페이스바가 이 버튼을 다시 누르지 않게 해요
+  };
+
+  const setKey = (name) => (v) => {
+    audio.init();
+    const game = gameRef.current;
+    if (!game) return;
+    if (name === 'fire' && v && game.mode !== 'play') { startGame(); return; }
+    game.keys[name] = v;
+  };
+
+  return (
+    <div className="app">
+      <div className="screen" style={{ width: size }}>
+        <canvas ref={canvasRef} />
+        {screen === 'play' && <Hud hud={hud} />}
+        {screen === 'title' && <TitleScreen high={hud.high} onStart={startGame} />}
+        {screen === 'over' && <GameOverScreen result={result} onStart={startGame} />}
+        <button className="sound-btn" onPointerDown={(e) => e.stopPropagation()} onClick={toggleSound}>
+          {soundOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐'}
+        </button>
+      </div>
+      <div className="touch" style={{ width: size }}>
+        <TouchButton label="◀" onChange={setKey('left')} />
+        <TouchButton label="FIRE" className="fire" onChange={setKey('fire')} />
+        <TouchButton label="▶" onChange={setKey('right')} />
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 </script>
 </body>
 </html>
