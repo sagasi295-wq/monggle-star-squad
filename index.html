@@ -75,9 +75,12 @@
   .hud .right { align-items: flex-end; }
   .lives { display: flex; gap: 4px; margin-top: 4px; }
 
-  /* 소리 버튼 */
-  .sound-btn {
+  /* 오른쪽 아래 작은 버튼들 (멈춤, 소리) */
+  .corner-btns {
     position: absolute; bottom: 10px; right: 10px;
+    display: flex; gap: 6px; z-index: 5;
+  }
+  .small-btn {
     padding: 5px 10px;
     border-radius: 6px;
     border: 1px solid rgba(190, 227, 248, 0.4);
@@ -157,6 +160,12 @@ const STAGE_SPEED_UP     = 0.15;  // 스테이지가 오를 때마다 적이 빨
 const SCORE_FORMATION    = 100;   // 대열에 있는 적을 맞혔을 때 점수예요
 const SCORE_DIVING       = 200;   // 돌진 중인 적을 맞혔을 때 점수예요
 const INVINCIBLE_TIME    = 2.0;   // 맞은 뒤 잠깐 무적인 시간(초)이에요
+const WARDEN_HP          = 2;     // 맨 윗줄 지휘선(워든)을 부수려면 몇 번 맞혀야 하는지예요
+const POWERUP_CHANCE     = 0.12;  // 적을 부쉈을 때 아이템이 떨어질 확률(0~1)이에요
+const TWIN_TIME          = 8;     // 쌍발 레이저(T 아이템)가 유지되는 시간(초)이에요
+const EXTRA_LIFE_SCORE   = 10000; // 이 점수마다 목숨이 1개 늘어요
+const MAX_LIVES          = 5;     // 목숨은 최대 이만큼까지만 늘어나요
+const STAGE_CLEAR_BONUS  = 500;   // 스테이지를 깨면 (스테이지 번호 × 이 점수)를 더 줘요
 // =====================================================================
 
 // 색 템플릿 (캔버스 그림에 쓰는 색이에요. 위 CSS의 색과 같아요)
@@ -174,9 +183,11 @@ const HIGH_KEY = 'monggle_star_highscore';
 // =====================================================================
 //  효과음 (Web Audio API로 짧은 "뿅" 소리를 직접 만들어요)
 // =====================================================================
+const SOUND_KEY = 'monggle_star_sound';
 const audio = {
   ctx: null,
-  on: true,
+  on: (() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch (e) { return true; } })(),  // 지난번 소리 설정을 기억해요
+  save() { try { localStorage.setItem(SOUND_KEY, this.on ? 'on' : 'off'); } catch (e) {} },
   init() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -202,7 +213,15 @@ const audio = {
   pop()    { this.beep(500, 80, 0.25, 'triangle', 0.2); },      // 적 폭발
   hurt()   { this.beep(220, 40, 0.6, 'sawtooth', 0.12); },      // 내가 맞았을 때
   stage()  { this.beep(440, 880, 0.18, 'sine', 0.12); setTimeout(() => this.beep(660, 1320, 0.22, 'sine', 0.12), 160); },
+  tick()   { this.beep(900, 600, 0.05, 'square', 0.05); },      // 튼튼한 적을 맞혔지만 안 부서졌을 때
+  item()   { this.beep(700, 1400, 0.12, 'sine', 0.12); setTimeout(() => this.beep(1000, 2000, 0.12, 'sine', 0.1), 90); },  // 아이템 먹었을 때
+  life()   { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.beep(f, f * 1.01, 0.12, 'sine', 0.12), i * 90)); }, // 목숨 +1
 };
+
+// 스마트폰 진동 (지원하는 폰에서만 떨려요)
+function vibrate(ms) {
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
+}
 
 function loadHighScore() {
   try { return parseInt(localStorage.getItem(HIGH_KEY), 10) || 0; } catch (e) { return 0; }
@@ -249,7 +268,7 @@ function hexA(hex, a) {
 // =====================================================================
 //  게임 엔진 (리액트와 따로, 캔버스에 1초에 약 60번 그림을 그려요)
 // =====================================================================
-function createGame(canvas, onHud, onGameOver) {
+function createGame(canvas, onHud, onGameOver, onPause) {
   const ctx = canvas.getContext('2d');
   // 고해상도 화면(레티나 등)에서도 선명하게 보이도록 해요
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -275,8 +294,12 @@ function createGame(canvas, onHud, onGameOver) {
     mode: 'title',            // 'title' 시작 화면, 'play' 게임 중, 'over' 게임 오버
     score: 0, high: loadHighScore(), lives: START_LIVES, stage: 1,
     time: 0, banner: 0, shake: 0, nebulaY: 0,
-    player: { x: W / 2, y: H - 80, r: 18, cool: 0, inv: 0, alive: true, respawn: 0, tilt: 0 },
+    player: { x: W / 2, y: H - 80, r: 18, cool: 0, inv: 0, alive: true, respawn: 0, tilt: 0, twin: 0, shield: false },
     bullets: [], enemyBullets: [], enemies: [], sparks: [], rings: [],
+    items: [],                // 떨어지는 파워업 캡슐
+    popups: [],               // "+100" 처럼 떠오르는 글자
+    paused: false,
+    nextLife: EXTRA_LIFE_SCORE,
     diveTimer: 0,
   };
 
@@ -293,7 +316,10 @@ function createGame(canvas, onHud, onGameOver) {
   function start() {
     g.score = 0; g.lives = START_LIVES; g.stage = 1;
     g.player.x = W / 2; g.player.alive = true; g.player.inv = INVINCIBLE_TIME;
-    g.sparks = []; g.rings = [];
+    g.player.twin = 0; g.player.shield = false;
+    g.sparks = []; g.rings = []; g.popups = [];
+    g.nextLife = EXTRA_LIFE_SCORE;
+    g.paused = false;
     g.mode = 'play';
     keys.fire = false;
     makeStage();
@@ -301,7 +327,7 @@ function createGame(canvas, onHud, onGameOver) {
   }
 
   function makeStage() {
-    g.enemies = []; g.bullets = []; g.enemyBullets = [];
+    g.enemies = []; g.bullets = []; g.enemyBullets = []; g.items = [];
     g.diveTimer = DIVE_INTERVAL;
     g.banner = 2;
     audio.stage();
@@ -316,6 +342,8 @@ function createGame(canvas, onHud, onGameOver) {
           x: homeX + (col - ENEMY_COLS / 2) * 30, y: -40 - row * 40,  // 화면 위에서 날아 들어와요
           r: 16,
           type: row === 0 ? 'warden' : row < 3 ? 'stinger' : 'drone',   // 줄마다 적 종류가 달라요
+          hp: row === 0 ? WARDEN_HP : 1,   // 체력: 워든은 여러 번 맞아야 부서져요
+          flash: 0,                        // 맞았을 때 하얗게 번쩍이는 시간
           mode: 'return', t: 0, dir: 1, sx: 0,
           angle: 0, px: 0, py: 0,
           blink: Math.random() * 6,
@@ -346,24 +374,67 @@ function createGame(canvas, onHud, onGameOver) {
   }
 
   function hitPlayer() {
+    const p = g.player;
+    // 보호막이 있으면 한 번은 막아 줘요
+    if (p.shield) {
+      p.shield = false;
+      p.inv = 1.0;
+      g.rings.push({ x: p.x, y: p.y, r: 26, life: 0.4, max: 0.4, big: false });
+      popup(p.x, p.y - 30, '보호막!');
+      audio.tick();
+      vibrate(60);
+      return;
+    }
     g.lives--;
-    g.player.alive = false;
-    g.player.respawn = 1.6;
-    explode(g.player.x, g.player.y, true);
+    p.alive = false;
+    p.respawn = 1.6;
+    p.twin = 0;
+    explode(p.x, p.y, true);
     audio.hurt();
+    vibrate([120, 60, 200]);   // 스마트폰이 "부르르" 떨려요
     pushHud();
+  }
+
+  // 떠오르는 글자 만들기
+  function popup(x, y, text, big) {
+    g.popups.push({ x, y, text, life: big ? 1.6 : 0.8, max: big ? 1.6 : 0.8, big });
   }
 
   function addScore(v) {
     g.score += v;
     if (g.score > g.high) { g.high = g.score; saveHighScore(g.high); }
+    // 일정 점수마다 목숨 +1
+    while (g.score >= g.nextLife) {
+      g.nextLife += EXTRA_LIFE_SCORE;
+      if (g.lives < MAX_LIVES) {
+        g.lives++;
+        popup(W / 2, H / 2 - 40, '목숨 +1', true);
+        audio.life();
+      }
+    }
     pushHud();
+  }
+
+  // 적이 부서진 자리에서 가끔 아이템이 떨어져요
+  function maybeDropItem(x, y) {
+    if (Math.random() < POWERUP_CHANCE) {
+      g.items.push({ x, y, type: Math.random() < 0.5 ? 'twin' : 'shield', t: 0 });
+    }
+  }
+
+  // 일시정지 켜기/끄기
+  function setPaused(v) {
+    if (g.mode !== 'play') return;
+    g.paused = v;
+    keys.left = keys.right = keys.fire = false;
+    onPause(v);
   }
 
   // ------------------------------------------------------------------
   //  update: 매 순간 위치와 충돌을 계산해요
   // ------------------------------------------------------------------
   function update(dt) {
+    if (g.paused) return;      // 일시정지 중이면 아무것도 움직이지 않아요
     g.time += dt;
     g.nebulaY = (g.nebulaY + 8 * dt) % H;      // 성운이 아주 천천히 흘러가요
     for (const s of stars) {
@@ -375,6 +446,8 @@ function createGame(canvas, onHud, onGameOver) {
     for (const r of g.rings) { r.r += (r.big ? 220 : 150) * dt; r.life -= dt; }
     g.rings = g.rings.filter(r => r.life > 0);
     if (g.shake > 0) g.shake -= dt;
+    for (const t of g.popups) { t.y -= 30 * dt; t.life -= dt; }
+    g.popups = g.popups.filter(t => t.life > 0);
 
     if (g.mode !== 'play') return;
     if (g.banner > 0) g.banner -= dt;
@@ -391,8 +464,16 @@ function createGame(canvas, onHud, onGameOver) {
       p.tilt += (move * 0.35 - p.tilt) * Math.min(1, dt * 10);   // 움직이는 쪽으로 살짝 기울어요
       p.cool -= dt;
       if (p.inv > 0) p.inv -= dt;
-      if (keys.fire && p.cool <= 0 && g.bullets.length < MAX_MY_BULLETS) {
-        g.bullets.push({ x: p.x, y: p.y - 26 });
+      if (p.twin > 0) p.twin -= dt;
+      const twin = p.twin > 0;
+      const maxB = twin ? MAX_MY_BULLETS * 2 : MAX_MY_BULLETS;
+      if (keys.fire && p.cool <= 0 && g.bullets.length < maxB) {
+        if (twin) {   // 쌍발 레이저: 양쪽 날개에서 두 발씩 나가요
+          g.bullets.push({ x: p.x - 11, y: p.y - 14 });
+          g.bullets.push({ x: p.x + 11, y: p.y - 14 });
+        } else {
+          g.bullets.push({ x: p.x, y: p.y - 26 });
+        }
         p.cool = FIRE_DELAY;
         audio.shoot();
       }
@@ -416,6 +497,19 @@ function createGame(canvas, onHud, onGameOver) {
     for (const b of g.enemyBullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
     g.enemyBullets = g.enemyBullets.filter(b => b.y < H + 20 && b.x > -20 && b.x < W + 20 && !b.dead);
 
+    // ----- 아이템 캡슐: 천천히 떨어지고, 내 전투기에 닿으면 획득 -----
+    for (const it of g.items) {
+      it.t += dt;
+      it.y += 90 * dt;
+      if (p.alive && Math.hypot(it.x - p.x, it.y - p.y) < 26) {
+        it.dead = true;
+        if (it.type === 'twin') { p.twin = TWIN_TIME; popup(p.x, p.y - 34, '쌍발 레이저!'); }
+        else { p.shield = true; popup(p.x, p.y - 34, '보호막 장착!'); }
+        audio.item();
+      }
+    }
+    g.items = g.items.filter(it => it.y < H + 20 && !it.dead);
+
     // ----- 가끔 한 대씩 돌진 시키기 -----
     g.diveTimer -= dt;
     if (g.diveTimer <= 0) {
@@ -431,6 +525,7 @@ function createGame(canvas, onHud, onGameOver) {
     // ----- 적 움직이기 -----
     for (const e of g.enemies) {
       e.px = e.x; e.py = e.y;
+      if (e.flash > 0) e.flash -= dt;
       if (e.mode === 'formation') {
         const fp = formationPos(e); e.x = fp.x; e.y = fp.y;
       } else if (e.mode === 'dive') {
@@ -471,10 +566,25 @@ function createGame(canvas, onHud, onGameOver) {
     for (const b of g.bullets) {
       for (const e of g.enemies) {
         if (!e.dead && Math.abs(b.x - e.x) < e.r + 3 && Math.abs(b.y - e.y) < e.r + 10) {
-          e.dead = true; b.dead = true;
-          addScore(e.mode === 'dive' ? SCORE_DIVING : SCORE_FORMATION);
-          explode(e.x, e.y, false);
-          audio.pop();
+          b.dead = true;
+          e.hp--;
+          if (e.hp > 0) {
+            // 아직 안 부서졌어요: 하얗게 번쩍이고 불꽃만 조금 튀어요
+            e.flash = 0.12;
+            for (let i = 0; i < 6; i++) {
+              const a = -Math.PI / 2 + (Math.random() - 0.5) * 2;
+              g.sparks.push({ x: b.x, y: e.y + 10, vx: Math.cos(a) * 120, vy: -Math.sin(a) * 120, life: 0.25, max: 0.25, color: COLOR.light, w: 1.4 });
+            }
+            audio.tick();
+          } else {
+            e.dead = true;
+            const pts = e.mode === 'dive' ? SCORE_DIVING : SCORE_FORMATION;
+            addScore(pts);
+            popup(e.x, e.y - 10, '+' + pts);
+            explode(e.x, e.y, false);
+            maybeDropItem(e.x, e.y);
+            audio.pop();
+          }
           break;
         }
       }
@@ -499,6 +609,9 @@ function createGame(canvas, onHud, onGameOver) {
 
     // ----- 적을 모두 없애면 다음 스테이지 -----
     if (g.enemies.length === 0 && p.alive) {
+      const bonus = STAGE_CLEAR_BONUS * g.stage;   // 스테이지 클리어 보너스
+      popup(W / 2, H / 2 - 10, 'CLEAR BONUS +' + bonus, true);
+      addScore(bonus);
       g.stage++;
       makeStage();
       pushHud();
@@ -611,6 +724,68 @@ function createGame(canvas, onHud, onGameOver) {
     ctx.beginPath(); ctx.ellipse(-1.2, -12, 1, 3, 0, 0, Math.PI * 2); ctx.fill();
 
     ctx.restore();
+
+    // 보호막: 전투기를 감싸는 빛나는 방울
+    if (p.shield) {
+      const pulse = 1 + Math.sin(g.time * 6) * 0.05;
+      const sg = ctx.createRadialGradient(p.x, p.y, 18, p.x, p.y, 34 * pulse);
+      sg.addColorStop(0, hexA(COLOR.mid, 0));
+      sg.addColorStop(0.8, hexA(COLOR.mid, 0.25));
+      sg.addColorStop(1, hexA(COLOR.light, 0.7));
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 34 * pulse, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // 파워업 캡슐 그리기 (T = 쌍발 레이저, S = 보호막)
+  function drawItems() {
+    for (const it of g.items) {
+      ctx.save();
+      ctx.translate(it.x, it.y);
+      ctx.rotate(Math.sin(it.t * 3) * 0.3);   // 살랑살랑 흔들려요
+      glow(0, 0, 22, COLOR.mid, 0.6);
+      const cg = ctx.createLinearGradient(0, -9, 0, 9);
+      cg.addColorStop(0, COLOR.light);
+      cg.addColorStop(0.5, COLOR.mid);
+      cg.addColorStop(1, COLOR.deep);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(-9, -9); ctx.lineTo(9, -9); ctx.arc(9, 0, 9, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(-9, 9); ctx.arc(-9, 0, 9, Math.PI / 2, Math.PI * 1.5);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = COLOR.dark;
+      ctx.font = '900 12px Orbitron, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(it.type === 'twin' ? 'T' : 'S', 0, 1);
+      ctx.restore();
+    }
+  }
+
+  // 떠오르는 글자 ("+100", "쌍발 레이저!" 등)
+  function drawPopups() {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of g.popups) {
+      ctx.globalAlpha = Math.min(1, t.life / t.max * 2);
+      ctx.font = t.big ? '900 22px Orbitron, "Malgun Gothic", sans-serif' : 'bold 13px Orbitron, "Malgun Gothic", sans-serif';
+      ctx.fillStyle = t.big ? '#ffffff' : COLOR.light;
+      ctx.fillText(t.text, t.x, t.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 쌍발 레이저 남은 시간 막대 (화면 왼쪽 아래)
+  function drawPowerTimer() {
+    const p = g.player;
+    if (p.twin <= 0) return;
+    ctx.fillStyle = hexA(COLOR.dark, 0.7);
+    ctx.fillRect(12, H - 22, 104, 10);
+    ctx.fillStyle = COLOR.mid;
+    ctx.fillRect(14, H - 20, 100 * (p.twin / TWIN_TIME), 6);
+    ctx.fillStyle = COLOR.light;
+    ctx.font = 'bold 10px Orbitron, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('TWIN LASER', 12, H - 25);
   }
 
   // 적 3종류 그리기
@@ -692,6 +867,13 @@ function createGame(canvas, onHud, onGameOver) {
       ctx.beginPath(); ctx.arc(0, 4, 4, 0, Math.PI * 2); ctx.fill();
       if (eyeOn) glow(0, 4, 6, COLOR.light, 0.9);
     }
+    // 맞았을 때 하얗게 번쩍
+    if (e.flash > 0) glow(0, 0, 24, '#ffffff', 0.9);
+    // 아직 체력이 남은 워든은 금 간 자국이 보여요
+    if (e.type === 'warden' && e.hp < WARDEN_HP) {
+      ctx.strokeStyle = hexA(COLOR.light, 0.8); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-12, -8); ctx.lineTo(-6, -3); ctx.lineTo(-9, 3); ctx.moveTo(8, -10); ctx.lineTo(12, -4); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -741,10 +923,13 @@ function createGame(canvas, onHud, onGameOver) {
     drawBackground();
     if (g.mode !== 'title') {
       for (const e of g.enemies) drawEnemy(e);
+      drawItems();
       drawPlayer();
       drawBullets();
+      drawPowerTimer();
     }
     drawEffects();
+    drawPopups();
     if (g.mode === 'play' && g.banner > 0) {
       ctx.globalAlpha = Math.min(1, g.banner);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -775,6 +960,8 @@ function createGame(canvas, onHud, onGameOver) {
     keys,
     start,
     get mode() { return g.mode; },
+    get paused() { return g.paused; },
+    setPaused,
     stop() { cancelAnimationFrame(raf); },
     _g: g,   // 테스트용
   };
@@ -829,7 +1016,8 @@ function TitleScreen({ high, onStart }) {
       </div>
       <div className="press">스페이스바를 눌러 시작</div>
       <div className="help">
-        ← → 이동 · 스페이스 발사<br />
+        ← → 이동 · 스페이스 발사 · P 일시정지<br />
+        T 캡슐 = 쌍발 레이저 · S 캡슐 = 보호막<br />
         스마트폰은 아래 버튼을 사용해요
       </div>
       <div className="help num">HIGH SCORE {high}</div>
@@ -847,6 +1035,17 @@ function GameOverScreen({ result, onStart }) {
       {isRecord && <div className="new-record">★ 새 최고 기록! ★</div>}
       <div className="result">최고 점수 <span className="num">{result.high}</span></div>
       <div className="press">스페이스바를 눌러 다시 하기</div>
+    </div>
+  );
+}
+
+// 일시정지 화면
+function PauseScreen({ onResume }) {
+  return (
+    <div className="overlay" onPointerDown={onResume}>
+      <div className="big">PAUSED</div>
+      <div className="title-ko">일시정지</div>
+      <div className="press">화면을 누르거나 P 키를 눌러 계속하기</div>
     </div>
   );
 }
@@ -876,7 +1075,8 @@ function App() {
   const [screen, setScreen] = useState('title');   // 'title' | 'play' | 'over'
   const [hud, setHud] = useState({ score: 0, high: loadHighScore(), lives: START_LIVES, stage: 1 });
   const [result, setResult] = useState({ score: 0, high: 0 });
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(audio.on);
+  const [paused, setPaused] = useState(false);
   const [size, setSize] = useState(360);
 
   // 화면 크기에 맞춰 게임 화면 크기를 정해요
@@ -895,12 +1095,21 @@ function App() {
     const game = createGame(
       canvasRef.current,
       (h) => setHud(h),
-      (r) => { setResult(r); setScreen('over'); }
+      (r) => { setResult(r); setScreen('over'); },
+      (v) => setPaused(v)
     );
     gameRef.current = game;
     window.__game = game;   // 테스트용
-    return () => game.stop();
+    // 다른 탭으로 가거나 폰 화면이 꺼지면 자동으로 일시정지
+    const onHide = () => { if (document.hidden) game.setPaused(true); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => { game.stop(); document.removeEventListener('visibilitychange', onHide); };
   }, []);
+
+  const togglePause = () => {
+    const game = gameRef.current;
+    if (game && game.mode === 'play') game.setPaused(!game.paused);
+  };
 
   const startGame = () => {
     audio.init();
@@ -917,6 +1126,12 @@ function App() {
       const game = gameRef.current;
       if (!game) return;
       audio.init();
+      // P 또는 Esc 키: 일시정지 / 계속하기
+      if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) { togglePause(); return; }
+      if (game.paused) {   // 일시정지 중에 스페이스를 누르면 계속하기
+        if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) game.setPaused(false); }
+        return;
+      }
       if (e.code === 'ArrowLeft') game.keys.left = true;
       if (e.code === 'ArrowRight') game.keys.right = true;
       if (e.code === 'Space') {
@@ -941,6 +1156,7 @@ function App() {
     e.stopPropagation();
     audio.init();
     audio.on = !audio.on;
+    audio.save();            // 소리 설정을 기억해 둬요
     setSoundOn(audio.on);
     e.currentTarget.blur();   // 스페이스바가 이 버튼을 다시 누르지 않게 해요
   };
@@ -950,6 +1166,8 @@ function App() {
     const game = gameRef.current;
     if (!game) return;
     if (name === 'fire' && v && game.mode !== 'play') { startGame(); return; }
+    if (name === 'fire' && v && game.paused) { game.setPaused(false); return; }
+    if (game.paused) return;
     game.keys[name] = v;
   };
 
@@ -960,9 +1178,18 @@ function App() {
         {screen === 'play' && <Hud hud={hud} />}
         {screen === 'title' && <TitleScreen high={hud.high} onStart={startGame} />}
         {screen === 'over' && <GameOverScreen result={result} onStart={startGame} />}
-        <button className="sound-btn" onPointerDown={(e) => e.stopPropagation()} onClick={toggleSound}>
-          {soundOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐'}
-        </button>
+        {screen === 'play' && paused && <PauseScreen onResume={togglePause} />}
+        <div className="corner-btns">
+          {screen === 'play' && (
+            <button className="small-btn" onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { togglePause(); e.currentTarget.blur(); }}>
+              {paused ? '▶ 계속' : '⏸ 멈춤'}
+            </button>
+          )}
+          <button className="small-btn" onPointerDown={(e) => e.stopPropagation()} onClick={toggleSound}>
+            {soundOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐'}
+          </button>
+        </div>
       </div>
       <div className="touch" style={{ width: size }}>
         <TouchButton label="◀" onChange={setKey('left')} />
